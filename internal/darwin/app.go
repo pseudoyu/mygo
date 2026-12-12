@@ -291,7 +291,27 @@ const (
 	kAEQuitApplication = 0x71756974 // 'quit'
 	keyErrorNumber     = 0x6572726E // 'errn'
 	userCanceledErr    = -128
+	keyAEQuitReason    = 0x7768793f // 'why?'
 )
+
+// endsSession reports whether loginwindow sent the quit Apple Event
+// for a logout, restart or shutdown. Quit All remains cancelable.
+func endsSession(event id) bool {
+	why := send(event, "paramDescriptorForKeyword:", keyAEQuitReason)
+	if why == 0 {
+		return false
+	}
+	switch uint32(send(why, "enumCodeValue")) {
+	case 'l'<<24 | 'o'<<16 | 'g'<<8 | 'o', // kAELogOut
+		'r'<<24 | 'l'<<16 | 'g'<<8 | 'o', // kAEReallyLogOut
+		'r'<<24 | 'r'<<16 | 's'<<8 | 't', // kAEShowRestartDialog
+		'r'<<24 | 'e'<<16 | 's'<<8 | 't', // kAERestart
+		'r'<<24 | 's'<<16 | 'd'<<8 | 'n', // kAEShowShutdownDialog
+		's'<<24 | 'h'<<16 | 'u'<<8 | 't': // kAEShutDown
+		return true
+	}
+	return false
+}
 
 func registerAppDelegate() {
 	classDef("MyGoAppDelegate", "NSObject", []string{"NSApplicationDelegate"}, []objc.MethodDef{
@@ -345,6 +365,12 @@ func registerAppDelegate() {
 		}),
 		method("mygoHandleQuitEvent:withReplyEvent:", func(self id, _ objc.SEL, event, reply id) {
 			b := theBackend
+			if endsSession(event) {
+				// Replying with userCanceledErr would cancel the logout.
+				b.h.Terminating()
+				b.Quit()
+				return
+			}
 			if b.h.QuitRequested() {
 				b.Quit()
 				return
