@@ -126,3 +126,43 @@ func TestDisabledByRelease(t *testing.T) {
 		}
 	}
 }
+
+// TestHiddenWhilePressed: a button hidden while pressed, or inside an
+// element hidden, does not click on release, as one removed, while a drag
+// goes on: a handle shown while its row hovers hides as it is dragged out
+// of it.
+func TestHiddenWhilePressed(t *testing.T) {
+	for _, group := range []bool{false, true} {
+		own, around := NewSignal(false), NewSignal(false)
+		off := own
+		if group {
+			off = around
+		}
+		clicks := 0
+		var heard []PointerEventKind
+		tt := NewTester(func() {
+			Column().Hidden(around).Style(style.Padding(10)).Children(func() {
+				Button("Send").Hidden(own).OnClick(func() { clicks++ }).OnPointer(func(ev PointerEvent) { heard = append(heard, ev.Kind) })
+			})
+		}, 200, 100)
+		r := box(t, tt, "Send")
+		at := Point{r.X + r.W/2, r.Y + r.H/2}
+		tt.Press(at, 0)
+		handle(func() { off.Set(true) })
+		tt.Frame()
+		tt.MoveTo(Point{at.X + 1, at.Y})
+		tt.Release(Point{at.X + 1, at.Y})
+		if clicks != 0 {
+			t.Errorf("group %v: the button hidden while pressed clicked", group)
+		}
+		if want := []PointerEventKind{PointerPress, PointerMove, PointerRelease}; !slices.Equal(heard, want) {
+			t.Errorf("group %v: the button hidden while pressed heard %v, want %v", group, heard, want)
+		}
+		handle(func() { off.Set(false) })
+		tt.Frame()
+		tt.ClickAt(at)
+		if clicks != 1 {
+			t.Errorf("group %v: the button shown again clicked %d times, want 1", group, clicks)
+		}
+	}
+}
