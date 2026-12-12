@@ -295,9 +295,15 @@ const (
 )
 
 // endsSession reports whether loginwindow sent the quit Apple Event
-// for a logout, restart or shutdown. Quit All remains cancelable.
+// for a logout, restart or shutdown. loginwindow puts the reason in the
+// event's 'why?' attribute (AERegistry.h calls it a parameter: read
+// both); a quit from the Dock, the user or AppleScript has none, and
+// Quit All (kAEQuitAll) stays cancelable.
 func endsSession(event id) bool {
-	why := send(event, "paramDescriptorForKeyword:", keyAEQuitReason)
+	why := send(event, "attributeDescriptorForKeyword:", keyAEQuitReason)
+	if why == 0 {
+		why = send(event, "paramDescriptorForKeyword:", keyAEQuitReason)
+	}
 	if why == 0 {
 		return false
 	}
@@ -311,6 +317,28 @@ func endsSession(event id) bool {
 		return true
 	}
 	return false
+}
+
+// handleQuitEvent answers the quit Apple Event (Dock > Quit, AppleScript,
+// loginwindow). When the session ends it runs the session-end sequence,
+// which cannot be canceled; otherwise the app's listeners may cancel the
+// quit, answered with userCanceledErr.
+func (b *Backend) handleQuitEvent(event, reply id) {
+	if endsSession(event) {
+		// Replying with userCanceledErr would cancel the logout.
+		b.h.Terminating()
+		b.Quit()
+		return
+	}
+	if b.h.QuitRequested() {
+		b.Quit()
+		return
+	}
+	if reply != 0 {
+		canceled := int32(userCanceledErr)
+		code := send(class("NSAppleEventDescriptor"), "descriptorWithInt32:", uintptr(uint32(canceled)))
+		send(reply, "setParamDescriptor:forKeyword:", uintptr(code), keyErrorNumber)
+	}
 }
 
 func registerAppDelegate() {
@@ -364,22 +392,7 @@ func registerAppDelegate() {
 			}
 		}),
 		method("mygoHandleQuitEvent:withReplyEvent:", func(self id, _ objc.SEL, event, reply id) {
-			b := theBackend
-			if endsSession(event) {
-				// Replying with userCanceledErr would cancel the logout.
-				b.h.Terminating()
-				b.Quit()
-				return
-			}
-			if b.h.QuitRequested() {
-				b.Quit()
-				return
-			}
-			if reply != 0 {
-				canceled := int32(userCanceledErr)
-				code := send(class("NSAppleEventDescriptor"), "descriptorWithInt32:", uintptr(uint32(canceled)))
-				send(reply, "setParamDescriptor:forKeyword:", uintptr(code), keyErrorNumber)
-			}
+			theBackend.handleQuitEvent(event, reply)
 		}),
 		method("applicationWillTerminate:", func(self id, _ objc.SEL, n id) {
 			theBackend.h.Terminating()
