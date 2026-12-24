@@ -24,6 +24,11 @@ func (e *engine) contextMenu(id nodeID, p Point, keys bool) bool {
 			return false
 		}
 		if x := e.ext[at]; x != nil && x.onMenu != nil {
+			if c, ok := x.widget.(*clientEditor); ok {
+				if v := e.ext[c.viewer()]; v != nil && v.onMenu != nil {
+					x = v
+				}
+			}
 			e.handle(func() {
 				if !keys {
 					// What a right-click chooses, as a row, before the
